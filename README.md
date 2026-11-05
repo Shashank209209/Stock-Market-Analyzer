@@ -46,23 +46,7 @@ plausible-sounding but fabricated numbers. This project instead:
 
 ---
 
-## Setup
 
-```bash
-pip install -r requirements.txt
-```
-
-### Run the dashboard (recommended)
-```bash
-python -m streamlit run app.py
-```
-Opens in your browser. Enter an NSE ticker (e.g. `TCS`, `INFY`) in the
-sidebar and click **Analyze**.
-
-### Run the terminal version
-```bash
-python stock_analyzer_v01.py
-```
 
 ## Known limitations
 
@@ -77,10 +61,10 @@ python stock_analyzer_v01.py
 
 ## Roadmap
 
-- [ ] Backtest rule-based agent decisions against historical prices
-- [ ] Risk metrics (volatility, beta, drawdown)
-- [ ] Watchlist / multi-stock comparison
-- [ ] Sector-relative valuation comparison
+-  Backtest rule-based agent decisions against historical prices
+-  Risk metrics (volatility, beta, drawdown)
+- Watchlist / multi-stock comparison
+- Sector-relative valuation comparison
 
 ---
 
