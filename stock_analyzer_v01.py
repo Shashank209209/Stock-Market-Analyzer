@@ -7,6 +7,9 @@ Run it with: python stock_analyzer_v01.py
 """
 
 import time
+from math import isfinite
+from numbers import Real
+
 import yfinance as yf
 import pandas as pd
 from anthropic import Anthropic
@@ -453,7 +456,11 @@ def _format_piotroski(piotroski: dict) -> str:
     return "\n".join(lines)
 
 
-def get_rule_based_fundamental_recommendation(fundamentals: dict, ticker: str) -> str:
+def _has_finite_value(value) -> bool:
+    return isinstance(value, Real) and isfinite(value)
+
+
+def score_fundamentals(fundamentals: dict) -> dict:
     """
     Rule-based 'Fundamental Agent' - Fundamentals + Valuation Reality
     framing (borrowed structure from the deep-dive prompt, but every line
@@ -476,7 +483,7 @@ def get_rule_based_fundamental_recommendation(fundamentals: dict, ticker: str) -
     margin = fundamentals.get("profit_margin")
 
     # --- Valuation Reality: P/E sanity check ---
-    if pe is not None:
+    if _has_finite_value(pe) and pe > 0:
         max_possible += 1
         if pe < 15:
             score += 1
@@ -487,10 +494,10 @@ def get_rule_based_fundamental_recommendation(fundamentals: dict, ticker: str) -
         else:
             reasons.append(f"P/E ({pe:.1f}) is in a moderate range.")
     else:
-        reasons.append("P/E: Not available - skipped in scoring.")
+        reasons.append("P/E: No positive valuation multiple available. Skipped in scoring.")
 
     # --- Fundamentals: profitability quality (ROE) ---
-    if roe is not None:
+    if _has_finite_value(roe):
         max_possible += 1
         roe_pct = roe * 100
         if roe_pct > 15:
@@ -505,7 +512,7 @@ def get_rule_based_fundamental_recommendation(fundamentals: dict, ticker: str) -
         reasons.append("ROE: Not available - skipped in scoring.")
 
     # --- Fundamentals: balance sheet strength (Debt/Equity) ---
-    if de is not None:
+    if _has_finite_value(de):
         max_possible += 1
         if de < 50:
             score += 1
@@ -519,7 +526,7 @@ def get_rule_based_fundamental_recommendation(fundamentals: dict, ticker: str) -
         reasons.append("Debt/Equity: Not available - skipped in scoring.")
 
     # --- Fundamentals: growth trajectory ---
-    if rev_growth is not None:
+    if _has_finite_value(rev_growth):
         max_possible += 1
         growth_pct = rev_growth * 100
         if growth_pct > 15:
@@ -534,7 +541,7 @@ def get_rule_based_fundamental_recommendation(fundamentals: dict, ticker: str) -
         reasons.append("Revenue growth: Not available - skipped in scoring.")
 
     # --- Fundamentals: margin quality ---
-    if margin is not None:
+    if _has_finite_value(margin):
         max_possible += 1
         margin_pct = margin * 100
         if margin_pct > 15:
@@ -591,13 +598,24 @@ def get_rule_based_fundamental_recommendation(fundamentals: dict, ticker: str) -
             decision = "MIXED / NEUTRAL"
             confidence = "Medium" if max_possible >= 4 else "Low"
 
+    return {
+        "decision": decision,
+        "confidence": confidence,
+        "score": score,
+        "max_possible": max_possible,
+        "reasons": reasons,
+    }
+
+
+def get_rule_based_fundamental_recommendation(fundamentals: dict, ticker: str) -> str:
+    result = score_fundamentals(fundamentals)
     output = f"""
-DECISION: {decision}
-CONFIDENCE: {confidence}
-SCORE: {score} out of {max_possible} data points available (each rule only counted if data existed)
+DECISION: {result['decision']}
+CONFIDENCE: {result['confidence']}
+SCORE: {result['score']} out of {result['max_possible']} data points available (each rule only counted if data existed)
 
 REASONING:
-- """ + "\n- ".join(reasons) + f"""
+- """ + "\n- ".join(result["reasons"]) + f"""
 
 NOTE: This is a rule-based fundamentals + valuation view only, for
 {ticker}, using yfinance data. It does NOT include management commentary,
@@ -689,7 +707,34 @@ def score_technical_snapshot(row: pd.Series) -> dict:
         decision = "WAIT"
         confidence = "Low"
 
-    return {"decision": decision, "confidence": confidence, "score": score, "reasons": reasons}
+    return {
+        "decision": decision,
+        "confidence": confidence,
+        "score": score,
+        "reasons": reasons,
+        "has_complete_data": all(
+            _has_finite_value(value) for value in (close, sma20, ema20, rsi, macd, macd_signal)
+        ),
+    }
+
+
+def combine_recommendations(technical: dict, fundamental: dict) -> tuple[str, str]:
+    """Require enough evidence from both agents before making a directional call."""
+    minimum_fundamental_rules = 3
+    if not technical["has_complete_data"]:
+        return "WAIT", "The latest price data does not provide all required technical indicators."
+    if fundamental["max_possible"] < minimum_fundamental_rules:
+        return "WAIT", f"At least {minimum_fundamental_rules} fundamental checks are needed for a combined call."
+
+    technical_signal = technical["decision"]
+    fundamental_signal = fundamental["decision"]
+    if technical_signal == "BUY" and fundamental_signal == "FUNDAMENTALLY STRONG":
+        return "BUY", "The technical signals favor buying and the fundamentals are strong."
+    if technical_signal == "DO NOT BUY" and fundamental_signal == "FUNDAMENTALLY WEAK":
+        return "DO NOT BUY", "The technical signals are bearish and the fundamentals are weak."
+    if technical_signal == "WAIT" or fundamental_signal == "MIXED / NEUTRAL":
+        return "WAIT", "At least one assessment is neutral. Wait for clearer confirmation."
+    return "WAIT", "The technical signals and fundamentals point in opposite directions."
 
 
 def get_rule_based_recommendation(df: pd.DataFrame, ticker: str) -> str:

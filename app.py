@@ -23,13 +23,12 @@ import plotly.graph_objects as go
 from stock_analyzer_v01 import (
     fetch_data,
     add_indicators,
-    summarize_latest,
-    get_rule_based_recommendation,
     fetch_fundamentals,
     fetch_piotroski_inputs,
     compute_piotroski_score,
-    summarize_fundamentals,
-    get_rule_based_fundamental_recommendation,
+    score_technical_snapshot,
+    score_fundamentals,
+    combine_recommendations,
     YFRateLimitError,
 )
 from backtest import run_technical_backtest
@@ -65,24 +64,6 @@ def cached_fetch_piotroski_inputs(ticker: str):
 @st.cache_data(ttl=600, show_spinner=False)
 def cached_run_technical_backtest(ticker: str, period: str):
     return run_technical_backtest(ticker, period)
-
-
-# ----------------------------------------------------------------------
-# Helpers: parsing structured fields out of the agents' text output, and
-# mapping decisions to a display color. The rule engines return
-# human-readable text (so they still work standalone in the terminal
-# script) - these helpers extract the key fields for the dashboard's
-# colored cards without changing anything in the engine itself.
-# ----------------------------------------------------------------------
-def extract_field(text: str, label: str) -> str:
-    """Pulls the value after 'LABEL:' from the first matching line."""
-    for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.upper().startswith(label.upper()):
-            parts = stripped.split(":", 1)
-            if len(parts) == 2:
-                return parts[1].strip()
-    return "N/A"
 
 
 def decision_style(decision: str):
@@ -292,8 +273,8 @@ if analyze_clicked:
             st.stop()
 
         data = add_indicators(data)
-        technical_summary = summarize_latest(data, ticker)
-        technical_recommendation = get_rule_based_recommendation(data, ticker)
+        latest_row = data.iloc[-1]
+        technical = score_technical_snapshot(latest_row)
 
         # --- Fetch fundamentals + Piotroski ---
         with st.spinner("Fetching fundamentals and computing Piotroski F-Score..."):
@@ -301,8 +282,7 @@ if analyze_clicked:
             piotroski_inputs = cached_fetch_piotroski_inputs(ticker)
             fundamentals["piotroski"] = compute_piotroski_score(piotroski_inputs)
 
-        fundamentals_summary = summarize_fundamentals(fundamentals, ticker)
-        fundamental_recommendation = get_rule_based_fundamental_recommendation(fundamentals, ticker)
+        fundamental = score_fundamentals(fundamentals)
 
     except YFRateLimitError:
         st.error(
@@ -317,7 +297,15 @@ if analyze_clicked:
         )
         st.stop()
 
-    st.success(f"Analysis complete for **{ticker}**")
+    decision, reason = combine_recommendations(technical, fundamental)
+    alert_fn, emoji = decision_style(decision)
+    st.subheader(f"Overall Recommendation for {ticker}")
+    alert_fn(f"{emoji} **{decision}** · {reason}")
+    st.caption(
+        f"Technical · {technical['decision']} ({technical['score']:+d}/3)  |  "
+        f"Fundamentals · {fundamental['decision']} "
+        f"({fundamental['max_possible']} of 6 checks available)"
+    )
 
     # ------------------------------------------------------------------
     # Price + indicator charts
@@ -353,8 +341,6 @@ if analyze_clicked:
     # ------------------------------------------------------------------
     st.markdown('<div class="section-accent gold"></div>', unsafe_allow_html=True)
     st.subheader("Latest Snapshot")
-    latest_row = data.iloc[-1]
-
     snap1, snap2, snap3, snap4 = st.columns(4)
     snap1.metric("Close Price", f"₹{latest_row['Close']:.2f}")
     snap2.metric("SMA20", f"₹{latest_row['SMA20']:.2f}")
@@ -372,12 +358,12 @@ if analyze_clicked:
     # ------------------------------------------------------------------
     st.markdown('<div class="section-accent gold"></div>', unsafe_allow_html=True)
     st.subheader("Technical Agent (Rule-Based)")
-    tech_decision = extract_field(technical_recommendation, "DECISION:")
-    tech_confidence = extract_field(technical_recommendation, "CONFIDENCE:")
-    alert_fn, emoji = decision_style(tech_decision)
-    alert_fn(f"{emoji} **{tech_decision}**  •  Confidence: {tech_confidence}")
-    with st.expander("Full reasoning"):
-        st.text(technical_recommendation)
+    alert_fn, emoji = decision_style(technical["decision"])
+    alert_fn(f"{emoji} **{technical['decision']}**  •  Confidence: {technical['confidence']}")
+    with st.expander("Technical reasoning"):
+        st.caption(f"Technical score {technical['score']:+d} on a scale from −3 to +3")
+        for reason in technical["reasons"]:
+            st.markdown(f"- {reason}")
 
     # ------------------------------------------------------------------
     # Fundamentals table + Piotroski + Fundamental Agent card
@@ -429,12 +415,12 @@ if analyze_clicked:
 
     st.markdown('<div class="section-accent gold"></div>', unsafe_allow_html=True)
     st.subheader("Fundamental Agent (Rule-Based)")
-    fund_decision = extract_field(fundamental_recommendation, "DECISION:")
-    fund_confidence = extract_field(fundamental_recommendation, "CONFIDENCE:")
-    alert_fn, emoji = decision_style(fund_decision)
-    alert_fn(f"{emoji} **{fund_decision}**  •  Confidence: {fund_confidence}")
-    with st.expander("Full reasoning"):
-        st.text(fundamental_recommendation)
+    alert_fn, emoji = decision_style(fundamental["decision"])
+    alert_fn(f"{emoji} **{fundamental['decision']}**  •  Confidence: {fundamental['confidence']}")
+    with st.expander("Fundamental reasoning"):
+        st.caption(f"Fundamental score {fundamental['score']:+d} across {fundamental['max_possible']} available checks")
+        for reason in fundamental["reasons"]:
+            st.markdown(f"- {reason}")
 
     # ------------------------------------------------------------------
     # Backtest (optional) - reuses the SAME ticker already entered above,
@@ -444,7 +430,7 @@ if analyze_clicked:
     # ------------------------------------------------------------------
     if enable_backtest:
         st.markdown('<div class="section-accent gold"></div>', unsafe_allow_html=True)
-        st.subheader("Technical Agent Backtest")
+        st.subheader("Technical-Only Backtest")
         st.caption(
             f"Simulates following the Technical Agent's BUY/WAIT/DO NOT BUY "
             f"signals day-by-day over the past {backtest_period}, compared "

@@ -36,7 +36,12 @@ plausible-sounding but fabricated numbers. This project instead:
 - **Fundamental Agent** — rule-based scoring on P/E, ROE, Debt/Equity,
   Revenue Growth, Profit Margin, and a full **Piotroski F-Score**
   (9-point financial health checklist from multi-year statements)
-- **AI Synthesizer Agent** *(optional)* — an LLM reviews both agents'
+- **Overall recommendation** — the dashboard shows **BUY** when technicals
+  favor buying and fundamentals are strong, or **DO NOT BUY** when both
+  are bearish. It shows **WAIT** for conflicting, neutral, or incomplete
+  inputs. A directional call requires all technical indicators and at least
+  three fundamental checks. The backtest continues to replay technical signals.
+- **AI Synthesizer Agent** *(optional, terminal only)* — an LLM reviews both agents'
   outputs, flags disagreement between them, and gives a final call with
   a conviction score
 - **Interactive dashboard** — price/RSI/MACD charts, fundamentals table,
