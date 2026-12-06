@@ -66,8 +66,8 @@ PERIOD = "1y"   # how much history to pull: "6mo", "1y", "2y", etc.
 # ----------------------------------------------------------------------
 def fetch_data(ticker: str, period: str) -> pd.DataFrame:
     """
-    Fetch stock data from Yahoo Finance with retries.
-    Handles temporary empty responses from Yahoo Finance.
+    Fetch daily OHLCV data indexed by date from Yahoo Finance.
+    Retry temporary failures and empty responses before returning the data.
     """
 
     last_df = pd.DataFrame()

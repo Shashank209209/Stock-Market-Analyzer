@@ -61,25 +61,19 @@ plausible-sounding but fabricated numbers. This project instead:
 
 ## Roadmap
 
--  Backtest rule-based agent decisions against historical prices
--  Risk metrics (volatility, beta, drawdown)
-- Watchlist / multi-stock comparison
-- Sector-relative valuation comparison
+- [x] Backtest technical rules against historical prices
+- [ ] Risk metrics (volatility, beta, drawdown)
+- [ ] Watchlist and multi-stock comparison
+- [ ] Sector-relative valuation comparison
 
 ---
 
 ## Tech stack
 
-Python, Pandas, `yfinance`, Streamlit, Plotly
+Python, Pandas, `yfinance`, Streamlit, Plotly, and the optional Anthropic API for the terminal script.
 
 ---
 
 ## Disclaimer
-
-For educational and portfolio purposes only. Not financial advice.
-
-Python, Pandas, yfinance, Streamlit, Plotly, Anthropic API (optional)
-
-Disclaimer
 
 For educational and portfolio purposes only. Not financial advice.

@@ -285,7 +285,10 @@ if analyze_clicked:
 
         if data.empty:
             st.error(f"⚠️ Yahoo Finance did not return data for {ticker}.")
-            st.info("Yahoo Finance may be temporarily rate-limiting this app. " "Please wait a few minutes and try again.")
+            st.info(
+                "Check the exchange and ticker symbol (for example, TCS.NS or INFY.NS). "
+                "If the symbol is correct, wait a few minutes and try again."
+            )
             st.stop()
 
         data = add_indicators(data)
